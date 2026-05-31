@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Palette Generator</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg: #0f0f13;
+      --surface: #1a1a24;
+      --border: #2a2a3a;
+      --text: #e8e8f0;
+      --muted: #6b6b8a;
+      --accent: #7c6af5;
+    }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: 'Segoe UI', system-ui, sans-serif;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 2rem;
+    }
+
+    h1 {
+      font-size: 1.1rem;
+      font-weight: 500;
+      letter-spacing: 0.2em;
+      text-transform: uppercase;
+      color: var(--muted);
+      margin-bottom: 2.5rem;
+    }
+
+    .input-row {
+      display: flex;
+      gap: 0.75rem;
+      width: 100%;
+      max-width: 520px;
+      margin-bottom: 3rem;
+    }
+
+    input {
+      flex: 1;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      color: var(--text);
+      font-size: 1.05rem;
+      padding: 0.75rem 1.1rem;
+      outline: none;
+      transition: border-color 0.2s;
+    }
+
+    input::placeholder { color: var(--muted); }
+    input:focus { border-color: var(--accent); }
+
+    button {
+      background: var(--accent);
+      border: none;
+      border-radius: 10px;
+      color: #fff;
+      cursor: pointer;
+      font-size: 1rem;
+      font-weight: 600;
+      padding: 0.75rem 1.4rem;
+      transition: opacity 0.2s, transform 0.1s;
+    }
+
+    button:hover { opacity: 0.85; }
+    button:active { transform: scale(0.97); }
+
+    .palette {
+      display: flex;
+      gap: 0;
+      width: 100%;
+      max-width: 700px;
+      height: 220px;
+      border-radius: 16px;
+      overflow: hidden;
+      box-shadow: 0 20px 60px rgba(0,0,0,0.5);
+      opacity: 0;
+      transform: translateY(16px);
+      transition: opacity 0.4s ease, transform 0.4s ease;
+    }
+
+    .palette.visible {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    .swatch {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-end;
+      padding-bottom: 1rem;
+      cursor: pointer;
+      position: relative;
+      transition: flex 0.3s ease;
+    }
+
+    .swatch:hover { flex: 1.6; }
+
+    .swatch-label {
+      font-size: 0.72rem;
+      font-weight: 600;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      color: rgba(255,255,255,0.0);
+      transition: color 0.2s;
+      user-select: none;
+      text-align: center;
+      line-height: 1.5;
+    }
+
+    .swatch:hover .swatch-label { color: rgba(255,255,255,0.8); }
+
+    .copied-toast {
+      position: fixed;
+      bottom: 2rem;
+      left: 50%;
+      transform: translateX(-50%) translateY(10px);
+      background: #fff;
+      color: #111;
+      border-radius: 8px;
+      padding: 0.5rem 1.2rem;
+      font-size: 0.9rem;
+      font-weight: 600;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s, transform 0.2s;
+    }
+
+    .copied-toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    .word-tag {
+      margin-top: 1.5rem;
+      font-size: 0.85rem;
+      color: var(--muted);
+      letter-spacing: 0.05em;
+      min-height: 1.2em;
+    }
+
+    .word-tag span {
+      color: var(--text);
+      font-style: italic;
+    }
+  </style>
+</head>
+<body>
+  <h1>Palette Generator</h1>
+
+  <div class="input-row">
+    <input id="wordInput" type="text" placeholder="nostalgie, rage, océan, forêt…" maxlength="40" />
+    <button onclick="generate()">Générer</button>
+  </div>
+
+  <div class="palette" id="palette"></div>
+  <div class="word-tag" id="wordTag"></div>
+
+  <div class="copied-toast" id="toast">Copié !</div>
+
+  <script>
+    // Mood → HSL base mappings
+    const moods = {
+      nostalgie:   { h: 30,  s: 35, l: 55, spread: 40, lSpread: 25 },
+      rage:        { h: 0,   s: 80, l: 45, spread: 25, lSpread: 20 },
+      joie:        { h: 48,  s: 90, l: 60, spread: 50, lSpread: 20 },
+      tristesse:   { h: 220, s: 40, l: 50, spread: 30, lSpread: 25 },
+      amour:       { h: 340, s: 70, l: 55, spread: 35, lSpread: 20 },
+      paix:        { h: 160, s: 35, l: 60, spread: 40, lSpread: 20 },
+      mystère:     { h: 270, s: 55, l: 30, spread: 45, lSpread: 25 },
+      océan:       { h: 200, s: 70, l: 45, spread: 40, lSpread: 25 },
+      ocean:       { h: 200, s: 70, l: 45, spread: 40, lSpread: 25 },
+      forêt:       { h: 130, s: 55, l: 35, spread: 35, lSpread: 20 },
+      foret:       { h: 130, s: 55, l: 35, spread: 35, lSpread: 20 },
+      feu:         { h: 18,  s: 95, l: 50, spread: 30, lSpread: 20 },
+      nuit:        { h: 240, s: 30, l: 20, spread: 30, lSpread: 15 },
+      aube:        { h: 25,  s: 60, l: 70, spread: 50, lSpread: 20 },
+      rêve:        { h: 280, s: 45, l: 65, spread: 60, lSpread: 20 },
+      reve:        { h: 280, s: 45, l: 65, spread: 60, lSpread: 20 },
+      desert:      { h: 38,  s: 65, l: 58, spread: 30, lSpread: 22 },
+      désert:      { h: 38,  s: 65, l: 58, spread: 30, lSpread: 22 },
+      glace:       { h: 195, s: 50, l: 80, spread: 30, lSpread: 12 },
+      automne:     { h: 25,  s: 75, l: 48, spread: 40, lSpread: 22 },
+      printemps:   { h: 90,  s: 55, l: 60, spread: 50, lSpread: 20 },
+      été:         { h: 45,  s: 85, l: 60, spread: 40, lSpread: 20 },
+      hiver:       { h: 205, s: 30, l: 72, spread: 30, lSpread: 18 },
+      colère:      { h: 5,   s: 85, l: 42, spread: 25, lSpread: 20 },
+      angoisse:    { h: 260, s: 30, l: 28, spread: 35, lSpread: 18 },
+      sérénité:    { h: 175, s: 40, l: 62, spread: 45, lSpread: 18 },
+      serenite:    { h: 175, s: 40, l: 62, spread: 45, lSpread: 18 },
+      mélancolie:  { h: 220, s: 35, l: 45, spread: 35, lSpread: 20 },
+      melancolie:  { h: 220, s: 35, l: 45, spread: 35, lSpread: 20 },
+      nature:      { h: 110, s: 50, l: 42, spread: 50, lSpread: 22 },
+      cosmos:      { h: 255, s: 60, l: 25, spread: 50, lSpread: 25 },
+      futur:       { h: 185, s: 80, l: 45, spread: 45, lSpread: 22 },
+      retro:       { h: 30,  s: 60, l: 58, spread: 60, lSpread: 22 },
+      rétro:       { h: 30,  s: 60, l: 58, spread: 60, lSpread: 22 },
+    };
+
+    // Fallback: hash the word to a hue
+    function hashWord(word) {
+      let hash = 0;
+      for (let i = 0; i < word.length; i++) {
+        hash = (hash * 31 + word.charCodeAt(i)) & 0xffffffff;
+      }
+      return {
+        h: Math.abs(hash) % 360,
+        s: 50 + (Math.abs(hash >> 8) % 35),
+        l: 40 + (Math.abs(hash >> 16) % 25),
+        spread: 35 + (Math.abs(hash >> 4) % 30),
+        lSpread: 18 + (Math.abs(hash >> 12) % 15),
+      };
+    }
+
+    function hslToHex(h, s, l) {
+      s /= 100; l /= 100;
+      const a = s * Math.min(l, 1 - l);
+      const f = n => {
+        const k = (n + h / 30) % 12;
+        return l - a * Math.max(Math.min(k - 3, 9 - k, 1), -1);
+      };
+      return '#' + [f(0), f(8), f(4)]
+        .map(v => Math.round(v * 255).toString(16).padStart(2, '0'))
+        .join('');
+    }
+
+    function luminance(hex) {
+      const r = parseInt(hex.slice(1,3),16)/255;
+      const g = parseInt(hex.slice(3,5),16)/255;
+      const b = parseInt(hex.slice(5,7),16)/255;
+      return 0.2126*r + 0.7152*g + 0.0722*b;
+    }
+
+    function generate() {
+      const raw = document.getElementById('wordInput').value.trim().toLowerCase();
+      if (!raw) return;
+
+      const key = Object.keys(moods).find(k => raw.includes(k)) || null;
+      const base = key ? moods[key] : hashWord(raw);
+
+      const colors = [];
+      const steps = 5;
+      for (let i = 0; i < steps; i++) {
+        const t = (i / (steps - 1)) - 0.5;
+        const h = (base.h + t * base.spread + 360) % 360;
+        const s = Math.max(10, Math.min(100, base.s + (i % 2 === 0 ? -8 : 8)));
+        const l = Math.max(10, Math.min(90, base.l + t * base.lSpread));
+        colors.push(hslToHex(h, s, l));
+      }
+
+      const palette = document.getElementById('palette');
+      palette.innerHTML = '';
+      palette.classList.remove('visible');
+
+      colors.forEach(hex => {
+        const swatch = document.createElement('div');
+        swatch.className = 'swatch';
+        swatch.style.background = hex;
+
+        const lum = luminance(hex);
+        const labelColor = lum > 0.4 ? 'rgba(0,0,0,0.7)' : 'rgba(255,255,255,0.8)';
+
+        swatch.innerHTML = `<div class="swatch-label" style="color:${labelColor}">${hex}</div>`;
+
+        swatch.addEventListener('click', () => {
+          navigator.clipboard.writeText(hex).then(() => showToast(hex));
+        });
+
+        palette.appendChild(swatch);
+      });
+
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => palette.classList.add('visible'));
+      });
+
+      const tag = document.getElementById('wordTag');
+      tag.innerHTML = key
+        ? `Palette pour <span>${raw}</span>`
+        : `Palette générée pour <span>"${raw}"</span>`;
+    }
+
+    function showToast(hex) {
+      const toast = document.getElementById('toast');
+      toast.textContent = `${hex} copié !`;
+      toast.classList.add('show');
+      setTimeout(() => toast.classList.remove('show'), 1800);
+    }
+
+    document.getElementById('wordInput').addEventListener('keydown', e => {
+      if (e.key === 'Enter') generate();
+    });
+
+    // Generate a starter palette on load
+    document.getElementById('wordInput').value = 'cosmos';
+    generate();
+  </script>
+</body>
+</html>
